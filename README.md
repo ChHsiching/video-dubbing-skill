@@ -29,11 +29,15 @@ Or run the full download → subtitle → dub chain in one command via the [`vid
 
 > /video-cooking <URL> （连中配一起做）
 
-Note: the dub is slow on CPU — IndexTTS2 synthesis runs for hours (~3.5 min per cue). The agent will tell you when the long steps are happening. The agent will tell you when the long steps are happening.
+Note: the dub is slow on CPU — IndexTTS2 synthesis runs for hours (~3.5 min per cue). The agent will tell you when the long steps are happening.
 
 ## How it works
 
 The pipeline, the dub-specific translation step, the quality gates, and all command details live in **[SKILL.md](skills/video-dubbing/SKILL.md)** — that is the authoritative source the agent runs from. This README is intentionally a landing page only; execution details are not duplicated here so they cannot drift out of sync.
+
+## Tests
+
+Run `pip install video-cook pytest && python -m pytest tests -q`. The test reads every `cook` command the skill documents and checks it against the installed CLI, so a command the skill names but cook lacks fails here instead of mid-run. CI runs it on every pull request. A change that names a command from an unreleased cook fails CI until that cook is published, so merge cook first and the skill second.
 
 ## License
 
