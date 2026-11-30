@@ -243,9 +243,9 @@ trusting an existing script against a new voice:
 
 ### Dense reference clips under-rate long lines
 
-The band rates above assume the reference's pace holds across lengths. For a speaker whose reference clip is dense and fast, long lines (roughly 30 chars and up) synthesized at the locked pace come out 10-20% faster than the rate model predicts. In one run, 54 long lines were synthesized at `DUB_DURATION_FACTOR` 0.85 and 38 of them came out better at 1.0. The signal is a take much shorter than the time the speaker spent on the same line, on most of that speaker's long lines at once.
+The band rates above treat the reference's pace as the same at every line length. For a speaker whose reference clip is dense and fast, long lines of roughly 30 chars or more synthesized at the locked pace come out 10-20% faster than the rate model predicts. In one run, 54 long lines were synthesized at `DUB_DURATION_FACTOR` 0.85, and 38 of them came out closer to the original speaking time at 1.0. The signal is a take shorter than the cue's own speech span (end minus start in `en.full.srt`), on most of that speaker's long lines at once.
 
-Synthesize a second take for those lines at `DUB_DURATION_FACTOR` 1.0. Synth skips any cue whose take exists, so run the second pass in a sidecar output root, or move the locked-pace takes aside first. Keep, per line, the take whose length matches the original speaking time. Run `cook dub loudness-match` again on the picks before assemble. The locked sidecar rates stay as they are: this pace change is made per line after the gate, not per speaker before it.
+Synthesize a second take for those lines at `DUB_DURATION_FACTOR` 1.0. Synth skips any cue whose take exists, so run the second pass in a sidecar output root, or move the locked-pace takes aside first. Keep, per line, the take whose length matches the original speaking time. Run `cook dub loudness-match` again on the picks before assemble. The locked sidecar rates stay as they are. Make this pace change per line after the gate, not per speaker before it.
 
 ## IndexTTS2 sampling — the live knobs
 
