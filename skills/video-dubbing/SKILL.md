@@ -5,7 +5,7 @@ description: Replace a video's original English vocals with Chinese voiceover on
 
 Replace a video's original English vocals with **Chinese voiceover** on an **identity timeline**: the video is never re-timed — every frame keeps its original timestamp and the dubbed release has exactly the raw video's duration. Each cue's synthesized audio is fitted into its own original window (cue start → next cue's start) with a per-cue atempo; faster or slower synthesis both land in the window. The result is a second release — same picture at the same speed, Chinese audio, bilingual ZH+EN subtitles burned in.
 
-This skill does the two creative parts the CLI can't: **translating for dubbing** (complete sentences written to a char budget, not the subtitle fragmentation) and **running the quality gates** (length gate, cold review, ear gate, post-burn review). Deterministic execution (Demucs, IndexTTS2, assembly, retime, ffmpeg) is handled by the [`cook`](https://github.com/ChHsiching/video-cook) CLI's `cook dub` subcommand. All stage scripts live inside the cook package (`stages/dub/`); every invocation below is a `cook` command. `pip install -U video-cook` once upgrades everything.
+This skill does the two creative parts the CLI can't: **translating for dubbing** (complete sentences written to a char budget, not the subtitle fragmentation) and **running the quality gates** (length gate, cold review, ear gate, subtitle review). Deterministic execution (Demucs, IndexTTS2, assembly, retime, ffmpeg) is handled by the [`cook`](https://github.com/ChHsiching/video-cook) CLI's `cook dub` subcommand. All stage scripts live inside the cook package (`stages/dub/`); every invocation below is a `cook` command. `pip install -U video-cook` once upgrades everything.
 
 ## When to reach for this skill
 
@@ -63,9 +63,8 @@ Two stages after the creative work: **synth** then **assemble**, invoked through
 
 ```
 cook dub synth    <root> <name> --python <indextts-venv>/Scripts/python.exe
-cook dub assemble <root> <name> --python <indextts-venv>/Scripts/python.exe [--keep-subs]
-# or both:
-cook dub full <root> <name> --python <indextts-venv>/Scripts/python.exe
+cook dub assemble <root> <name> --python <indextts-venv>/Scripts/python.exe --subs-only   # dub track + subtitles, no encode
+cook dub assemble <root> <name> --python <indextts-venv>/Scripts/python.exe --keep-subs   # the encode, after the subtitle review
 ```
 
 The steps below describe what each stage does internally (so you can verify outputs and diagnose failures); the `cook dub <stage>` commands are how you run them.
@@ -234,12 +233,12 @@ Done when `cook dub loudness-match` has run after the last synth, any cue given 
 ### Step 5 — Assemble on the identity timeline
 
 ```
-cook dub assemble <output-root> <name> --python <indextts-venv>/Scripts/python.exe
-# recovery after the post-burn quality gate edited dubbed/_full/ subtitle files:
+cook dub assemble <output-root> <name> --python <indextts-venv>/Scripts/python.exe --subs-only
+# the encode, once the subtitle review has passed:
 cook dub assemble <output-root> <name> --python <indextts-venv>/Scripts/python.exe --keep-subs
 ```
 
-One command, seven moves (each logged with its step letter) — the seventh is **retime**, on by default since cook's 2026-10 reflux:
+One command, seven moves (each logged with its step letter). The seventh is **retime**, on by default since cook's 2026-10 reflux. `--subs-only` stops after move 2e, with `dub.wav`, the subtitle files and the upload copies on disk, and burns nothing. `cook dub full` runs synth and the encode back to back. It skips the subtitle review, so do not use it:
 
 - **Retime — subtitles follow the voice, not the window.** After the biliteral union and before the ASS build, `cook dub retime` runs in-process: word timestamps from the clean per-cue VO pads place each display cue at its spoken moment, with exact end-to-next-start handover (a 20ms gap blanks a frame at 30fps — the visible blink). Timing sources and mechanics: **[REFERENCE.md → "Retime timing sources"](REFERENCE.md)**. JSON reports `retime: applied|degraded|skipped`; `--no-retime` reverts to the proportional spread (long cues drift seconds late).
 
@@ -250,18 +249,18 @@ One command, seven moves (each logged with its step letter) — the seventh is *
 - **Geometry** — the ASS coordinate system adapts to the frame: `PlayResX = W × 1080 / H`, real bar = `220 × H / 1080` px, so the bar starts exactly at the video's bottom edge with uniform glyph scaling on any frame size.
 - **Encode** — the raw video stream untouched (identity), pad + burn, dub (+ `no_vocals` bed at -18dB **only when it really carries signal**, mean > -50dB), loudnorm to -18 LUFS. The dub track is normalized to house level, **not** matched to the source master — a quiet source (screencast mics are often -30s LUFS) must not drag the dub down to a whisper.
 
-`--keep-subs` skips subtitle regeneration and reuses the on-disk files — the recovery path after a hand edit; the ASS is still rebuilt from the on-disk bilingual SRT. The mirror rule: **a plain assemble regenerates every subtitle file from scratch and wipes hand edits**. Any product-layer patch applied after a previous assemble (a split-word fix in the union, an EN-in-ZH-slot repair) is gone the moment a plain assemble runs — after it, re-apply the patch to the regenerated files, then run `--keep-subs` to burn with the fixes. The synth cache is safe by construction (the fit pass writes its atempo products to a per-run `_segments_fitted/` sidecar; `_segments/` is read-only to assemble), but it is **index-keyed, not content-keyed** — see Step 4 before renumbering cues.
+`--keep-subs` skips subtitle regeneration and reuses the on-disk files. It is the encode step after `--subs-only`, and the recovery path after a hand edit; the ASS is still rebuilt from the on-disk bilingual SRT. The mirror rule: **a plain assemble regenerates every subtitle file from scratch and wipes hand edits**. Any product-layer patch applied after a previous assemble (a split-word fix in the union, an EN-in-ZH-slot repair) is gone the moment a plain assemble runs — after it, re-apply the patch to the regenerated files, then run `--keep-subs` to burn with the fixes. The synth cache is safe by construction (the fit pass writes its atempo products to a per-run `_segments_fitted/` sidecar; `_segments/` is read-only to assemble), but it is **index-keyed, not content-keyed** — see Step 4 before renumbering cues.
 
-Done when `cook verify-shipment <output-root> <name> --stage dub --content --sheets` exits 0, **and** the post-burn review below has cleared. The command fails on a missing or mis-timed dubbed video (identity violated = error, not a variant), on a picture area that differs from the raw, on a lost or malformed subtitle line, and on a bad sheet strip.
+**Review the dub subtitles before the encode.** Once `--subs-only` has run and `cook verify-shipment <output-root> <name> --stage dub --text-only` exits 0, fan out a subagent to read `dubbed/_full/dubbing.bilingual.srt` and `dubbed/_full/burn.ass` end to end. The text check proves that the dub script's text is intact after shorten, merge-short and the union, that each cue reads Chinese first and English second, and that the ASS carries the SRT. A whole subtitle line once went missing while every file check passed. Fix a named issue where it originates. If the issue is in `translations_dub.txt`, edit that file, run `cook dub make-srt` and run `--subs-only` again. If the issue is in the union product, edit that file by hand. Then run the check again and the review again.
 
-Its `content.subs` block checks that the dub script's text is intact after shorten, merge-short and the union. A whole subtitle line once went missing while every file check passed. Fix a named issue where it originates. If the issue is in `translations_dub.txt`, edit that file, run `cook dub make-srt` and run a plain assemble. If the issue is in the union product, edit that file and run `--keep-subs`. Then run the check again. `--sheets` cuts the review sheets under `<output-root>/_review/sheets_dub/`. Hand the post-burn reviewer that folder.
-
-**Post-burn quality gate — fan-out subagent review (mandatory).** What gets burned is the biliteral union; both languages ship as upload subtitles, so errors here are the most visible kind. Fan out a subagent reading `dubbed/_full/dubbing.bilingual.srt` end-to-end (every cue), checking:
+**Subtitle review — fan-out subagent (mandatory, before the encode).** What gets burned is the biliteral union. Both languages ship as upload subtitles, so errors here are the most visible kind. Fan out a subagent reading `dubbed/_full/dubbing.bilingual.srt` end-to-end (every cue), checking:
 
 1. **Split words** — a Chinese word or English term broken across two cues by `shorten` (each cue must read as a complete, self-contained thought).
 2. **Adjacent duplicates** — the defect is a cue whose ZH **and** EN are both verbatim identical to the previous cue; one language repeating across the other's breakpoints is the union's design.
-3. **EN text in the ZH slot** — when the ZH stream has a gap window, the union can backfill the ZH line with the EN text (a known union defect). Fix it **in the union product**: edit that line in `dubbing.bilingual.srt` (continue the previous ZH line across the window), rebuild only the ASS from the fixed SRT, re-run assemble with `--keep-subs`. Rerunning `biliteral` recreates the same defect — the generator, not the input, is wrong.
+3. **EN text in the ZH slot** — when the ZH stream has a gap window, the union can backfill the ZH line with the EN text (a known union defect). Fix it **in the union product**: edit that line in `dubbing.bilingual.srt` (continue the previous ZH line across the window). `--keep-subs` rebuilds the ASS from the fixed SRT before the encode. Rerunning `biliteral` recreates the same defect — the generator, not the input, is wrong.
 4. **Lost tails** — `shorten`'s long-cue splitting can silently drop a cue's tail fragment (the window goes bilingual-blank mid-sentence). Check the union's long ZH cues against `translations_dub.txt`: every source line's ending survives in the burned stream.
+
+**Encode.** `cook dub assemble <output-root> <name> --python <indextts-venv>/Scripts/python.exe --keep-subs` burns the reviewed files. Done when `cook verify-shipment <output-root> <name> --stage dub --content` exits 0. The command fails on a missing or mis-timed dubbed video (identity violated = error, not a variant), on a picture area that differs from the raw, on a bar strip that renders wrong, and on a subtitle file that changed after the burn. Nobody reads frames: the content was reviewed before the encode.
 
 ### Step 6 — Verify
 
